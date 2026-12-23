@@ -39,8 +39,8 @@ jobs:
           codesign --force --deep --sign - "package/$name.component"
           codesign --verify --deep --strict "package/$name.vst3"
           codesign --verify --deep --strict "package/$name.component"
-          lipo -verify_arch x86_64 arm64 "package/$name.vst3/Contents/MacOS/$name"
-          lipo -verify_arch x86_64 arm64 "package/$name.component/Contents/MacOS/$name"
+          lipo "package/$name.vst3/Contents/MacOS/$name" -verify_arch x86_64 arm64
+          lipo "package/$name.component/Contents/MacOS/$name" -verify_arch x86_64 arm64
           cp "$name/README.md" package/
           if command -v pluginval >/dev/null 2>&1; then pluginval --strictness-level 5 --validate "$(pwd)/package/$name.vst3"; fi
           ditto -c -k --sequesterRsrc --keepParent package "$name-macOS.zip"
