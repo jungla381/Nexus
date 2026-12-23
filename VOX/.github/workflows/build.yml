@@ -1,0 +1,54 @@
+name: Build VOX
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            label: macOS
+          - os: windows-2022
+            label: Windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure macOS
+        if: runner.os == 'macOS'
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+      - name: DSP tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Mac
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir stage
+          cp -R "build/VOX_artefacts/Release/VST3/VOX.vst3" stage/
+          cp -R "build/VOX_artefacts/Release/AU/VOX.component" stage/
+          codesign --force --deep --sign - stage/VOX.vst3
+          codesign --force --deep --sign - stage/VOX.component
+          codesign --verify --deep --strict stage/VOX.vst3
+          codesign --verify --deep --strict stage/VOX.component
+          cp README.md stage/
+          ditto -c -k --sequesterRsrc --keepParent stage VOX-macOS.zip
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path stage
+          Copy-Item -Recurse "build/VOX_artefacts/Release/VST3/VOX.vst3" stage/
+          Copy-Item README.md stage/
+          Compress-Archive -Path stage/* -DestinationPath VOX-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VOX-${{ matrix.label }}
+          path: VOX-${{ matrix.label }}.zip
+          if-no-files-found: error

@@ -1,0 +1,38 @@
+name: Build SPECTRA
+on: [push, workflow_dispatch]
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Sign and package
+        run: |
+          mkdir -p package
+          cp -R "build/SPECTRA_artefacts/Release/VST3/SPECTRA.vst3" package/
+          cp -R "build/SPECTRA_artefacts/Release/AU/SPECTRA.component" package/
+          codesign --force --deep --sign - package/SPECTRA.vst3
+          codesign --force --deep --sign - package/SPECTRA.component
+          codesign --verify --deep --strict package/SPECTRA.vst3
+          codesign --verify --deep --strict package/SPECTRA.component
+          ditto -c -k --sequesterRsrc --keepParent package SPECTRA-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPECTRA-macOS
+          path: SPECTRA-macOS.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel 2
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - run: Compress-Archive -Path "build/SPECTRA_artefacts/Release/VST3/SPECTRA.vst3" -DestinationPath SPECTRA-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SPECTRA-Windows
+          path: SPECTRA-Windows.zip
+          if-no-files-found: error

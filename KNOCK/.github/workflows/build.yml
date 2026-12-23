@@ -1,0 +1,59 @@
+name: Build KNOCK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - run: cmake --build build --config Release --parallel 3
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Sign, inspect and package
+        run: |
+          set -euo pipefail
+          mkdir stage
+          cp -R "build/KNOCK_artefacts/Release/VST3/KNOCK.vst3" stage/
+          cp -R "build/KNOCK_artefacts/Release/AU/KNOCK.component" stage/
+          for plugin in stage/*; do
+            codesign --force --deep --sign - "$plugin"
+            codesign --verify --deep --strict "$plugin"
+            lipo -archs "$plugin/Contents/MacOS/KNOCK"
+            lipo -verify_arch x86_64 arm64 "$plugin/Contents/MacOS/KNOCK"
+          done
+          if command -v pluginval >/dev/null 2>&1; then
+            pluginval --strictness-level 5 --validate "$(pwd)/stage/KNOCK.vst3"
+          fi
+          ditto -c -k --sequesterRsrc --keepParent stage KNOCK-macOS.zip
+          unzip -t KNOCK-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KNOCK-macOS
+          path: KNOCK-macOS.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64
+      - run: cmake --build build --config Release --parallel 3
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bundle = Get-Item "build/KNOCK_artefacts/Release/VST3/KNOCK.vst3"
+          if (-not (Test-Path $bundle.FullName)) { throw "Missing VST3" }
+          Compress-Archive -Path $bundle.FullName -DestinationPath KNOCK-Windows.zip
+          Expand-Archive KNOCK-Windows.zip -DestinationPath verify
+          if (-not (Test-Path "verify/KNOCK.vst3")) { throw "Missing VST3 in package" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KNOCK-Windows
+          path: KNOCK-Windows.zip
+          if-no-files-found: error
