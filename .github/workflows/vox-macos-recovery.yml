@@ -1,0 +1,39 @@
+name: Build VOX macOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [vox-macos-recovery]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure macOS universal
+        run: cmake -S VOX -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
+      - name: Compile
+        run: cmake --build build --config Release --parallel 3
+      - name: Run DSP tests
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Sign, verify and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p package
+          cp -R "build/VOX_artefacts/Release/VST3/VOX.vst3" package/
+          cp -R "build/VOX_artefacts/Release/AU/VOX.component" package/
+          codesign --force --deep --sign - "package/VOX.vst3"
+          codesign --force --deep --sign - "package/VOX.component"
+          codesign --verify --deep --strict "package/VOX.vst3"
+          codesign --verify --deep --strict "package/VOX.component"
+          lipo "package/VOX.vst3/Contents/MacOS/VOX" -verify_arch x86_64 arm64
+          lipo "package/VOX.component/Contents/MacOS/VOX" -verify_arch x86_64 arm64
+          cp VOX/README.md package/
+          ditto -c -k --sequesterRsrc --keepParent package VOX-macOS.zip
+          unzip -t VOX-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VOX-macOS
+          path: VOX-macOS.zip
+          if-no-files-found: error
